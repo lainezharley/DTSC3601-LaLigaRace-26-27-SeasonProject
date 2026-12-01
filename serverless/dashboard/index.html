@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La Liga Title Race</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root { --bg:#0f1420; --card:#171e2e; --text:#e8ecf4; --muted:#8b95ab; --accent:#4ade80; --line:#273049; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 system-ui, sans-serif; }
+  main { max-width:1100px; margin:0 auto; padding:20px 16px 40px; }
+  h1 { margin:0 0 4px; font-size:26px; }
+  .sub { color:var(--muted); margin-bottom:18px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:800px){ .grid{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .card h2 { margin:0 0 12px; font-size:16px; color:var(--muted); font-weight:600; }
+  .row { display:grid; grid-template-columns:150px 1fr 56px; gap:8px; align-items:center; margin:5px 0; }
+  .bar { height:14px; background:var(--line); border-radius:7px; overflow:hidden; }
+  .bar > i { display:block; height:100%; background:var(--accent); }
+  .pct { text-align:right; font-variant-numeric:tabular-nums; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th, td { padding:5px 6px; text-align:right; border-bottom:1px solid var(--line); }
+  th:first-child, td:first-child { text-align:left; }
+  th { color:var(--muted); font-weight:600; font-size:13px; }
+  .stats { display:flex; gap:24px; flex-wrap:wrap; margin-bottom:16px; }
+  .stat b { display:block; font-size:22px; }
+  .stat span { color:var(--muted); font-size:13px; }
+  .err { color:#f87171; }
+</style>
+</head>
+<body>
+<main>
+  <h1>La Liga Title Race</h1>
+  <div class="sub">Live title probabilities — match-outcome model + Monte Carlo season simulation</div>
+  <div class="stats" id="stats"></div>
+  <div class="grid">
+    <div class="card"><h2>Title probability</h2><div id="bars"></div></div>
+    <div class="card"><h2>Current table</h2><table id="table"></table></div>
+  </div>
+  <div class="card" style="margin-top:16px"><h2>Title odds by matchday (top 5)</h2><canvas id="chart" height="110"></canvas></div>
+</main>
+<script>
+let chart;
+const pct = p => (p*100).toFixed(1) + "%";
+
+async function load() {
+  try {
+    const bust = "?t=" + Date.now();
+    const [latest, history] = await Promise.all([
+      fetch("latest.json" + bust).then(r => r.json()),
+      fetch("season_history.json" + bust).then(r => r.json()).catch(() => []),
+    ]);
+    render(latest, history);
+  } catch (e) {
+    document.getElementById("stats").innerHTML = '<span class="err">Could not load data: ' + e + '</span>';
+  }
+}
+
+function render(d, history) {
+  const ago = Math.round((Date.now() - new Date(d.updated_utc)) / 60000);
+  document.getElementById("stats").innerHTML = `
+    <div class="stat"><b>${ago} min ago</b><span>last updated</span></div>
+    <div class="stat"><b>${d.matches_finished}</b><span>matches played</span></div>
+    <div class="stat"><b>${d.matches_remaining}</b><span>matches remaining</span></div>
+    <div class="stat"><b>${d.n_sims.toLocaleString()}</b><span>simulated seasons</span></div>
+    <div class="stat"><b>${d.model_test_accuracy ? pct(d.model_test_accuracy) : "-"}</b><span>model test accuracy</span></div>`;
+
+  const byProb = [...d.teams].sort((a, b) => b.title_prob - a.title_prob).slice(0, 10);
+  const max = byProb[0].title_prob || 1;
+  document.getElementById("bars").innerHTML = byProb.map(t => `
+    <div class="row"><span>${t.team}</span>
+      <div class="bar"><i style="width:${(t.title_prob / max) * 100}%"></i></div>
+      <span class="pct">${pct(t.title_prob)}</span></div>`).join("");
+
+  document.getElementById("table").innerHTML =
+    "<tr><th>Team</th><th>P</th><th>GD</th><th>Pts</th></tr>" +
+    d.teams.slice(0, 10).map(t => `<tr><td>${t.team}</td><td>${t.played}</td><td>${t.gd}</td><td>${t.pts}</td></tr>`).join("");
+
+  const top = byProb.slice(0, 5).map(t => t.team).sort();  // fixed order = each club keeps its colour between refreshes
+  const palette = ["#4ade80", "#60a5fa", "#f472b6", "#fbbf24", "#a78bfa"];
+  // one point per completed matchday (from season_history.json), plus "Now" from the live run
+  const points = history.map(h => ({ label: h.md === 0 ? "Start" : "MD " + h.md, probs: h.probs }));
+  points.push({ label: "Now", probs: Object.fromEntries(d.teams.map(t => [t.team, t.title_prob])) });
+  const datasets = top.map((team, i) => ({
+    label: team, borderColor: palette[i], backgroundColor: palette[i], tension: .25, pointRadius: 2,
+    data: points.map(p => (p.probs[team] || 0) * 100),
+  }));
+  const labels = points.map(p => p.label);
+  if (chart) chart.destroy();
+  chart = new Chart(document.getElementById("chart"), {
+    type: "line", data: { labels, datasets },
+    options: { scales: { y: { title: { display: true, text: "Title probability (%)" }, grid: { color: "#273049" } },
+                         x: { grid: { color: "#273049" }, title: { display: true, text: "Matchday" } } },
+               plugins: { legend: { labels: { color: "#e8ecf4" } } } },
+  });
+}
+load();
+setInterval(load, 60000);
+</script>
+</body>
+</html>
