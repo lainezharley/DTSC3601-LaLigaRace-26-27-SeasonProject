@@ -1,87 +1,62 @@
 # La Liga Title Race Predictor
 
-**DTSC 3601 — Data Science Studio 3 | Team: Goop Troop**
+**DTSC 3601: Data Science Studio 3 | Team Goop Troop**
 Harley Lainez Murillo, Joshua Adeleke, Malamin Drammeh
 
-A weekly-updated tool that estimates each club's probability of winning the current La Liga season. Rather than a one-time preseason guess, it recalculates the odds after every matchday using a match-outcome classifier and a Monte Carlo season simulation.
+A tool that estimates each La Liga club's probability of winning the title and keeps the numbers current. A match-outcome model predicts every remaining fixture, a Monte Carlo simulation plays out the rest of the season 5,000 times, and a serverless AWS pipeline re-runs everything every 30 minutes and publishes it to a live dashboard.
 
-> This repo is an extension of our Initial Documentation and Initial Demo submissions. Check [DOCUMENTATION.md](./DOCUMENTATION.md) for full function-level reference.
+# Visit our dashboard:
+- http://goop-troop-laliga-predictor202627.s3-website.us-east-2.amazonaws.com/
 
-## How It Works
+## What the code does
 
-1. **Ingest** real match data from a football API.
-2. **Engineer features** — each team's recent form, goal difference, and rest days, computed using only data available before that match (no lookahead).
-3. **Train** a classifier that predicts Home win / Draw / Away win probabilities for a fixture.
-4. *(In progress)* Feed those probabilities into a **Monte Carlo simulation** of the rest of the season to get a title probability per team.
+1. **Ingest** the current season from football-data.org (results and upcoming fixtures).
+2. **Build features** per team, using only matches before kickoff: points in the last 5 games (form), average goal difference over the last 5, and rest days.
+3. **Predict** Home / Draw / Away probabilities for each remaining fixture (logistic regression, about 45.5% held-out accuracy on a 3-class problem; chance is 33%).
+4. **Simulate** the rest of the season thousands of times and count how often each club finishes first.
+5. **Publish** `latest.json` and `season_history.json` to S3; a static dashboard reads them.
 
 ## Installation
 
-**Required libraries:**
-- `requests`
-- `pandas`
-- `scikit-learn`
-- `joblib`
-
-**Install:**
+Requires Python 3.9+.
 ```bash
 git clone https://github.com/lainezharley/DTSC3601-LaLigaRace-26-27-SeasonProject.git
 cd DTSC3601-LaLigaRace-26-27-SeasonProject
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
+Libraries: `requests`, `pandas`, `scikit-learn`, `joblib`.
+You also need a free API key from [football-data.org](https://www.football-data.org/client/register). **Never commit your key**; the code ships with a placeholder.
 
-## Get Started (quick demo, no API key needed)
+## Usage
 
-To see the full pipeline: train a model and get a prediction (in seconds), on a small synthetic dataset:
+**Quick demo, no API key** (synthetic data, finishes in seconds):
 ```bash
 python bin/run_demo.py
 ```
-This builds a small fake dataset, trains the classifier on it, and prints an example prediction. It's meant purely to let you see every stage run end to end before setting up real data below.
 
-## Usage (full pipeline, real data)
-
-1. Get a free API key at [football-data.org](https://www.football-data.org/client/register) (instant, no card required).
-2. Paste it into `API_KEY` in `ingest.py`.
-3. Run the pipeline in order:
+**Full local pipeline** (real data): paste your key into `API_KEY` in `ingest.py`, then:
 ```bash
-python ingest.py          # pulls La Liga match data -> data/la_liga.db
-python features.py        # builds model features -> data/features.csv
-python train_model.py     # trains the classifier -> data/match_outcome_model.joblib
-python predict_demo.py    # example prediction for a sample matchup
+python ingest.py          # download matches        -> data/la_liga.db
+python features.py        # build features          -> data/features.csv
+python train_model.py     # train Random Forest     -> data/match_outcome_model.joblib
+python predict_demo.py    # example prediction
 ```
 
-## Project Structure
-
+## Project structure
 ```
-.
-├── ingest.py                # Pulls match data from the API, stores locally
-├── features.py               # Builds pre-match features (form, goal diff, rest)
-├── train_model.py            # Trains the Random Forest match-outcome classifier
-├── predict_demo.py           # Example prediction on a sample matchup
-├── bin/
-│   └── run_demo.py           # Quick-start demo on synthetic data (no API key needed)
-├── docs/
-│   └── DOCUMENTATION.md      # Full function-level documentation
-├── requirements.txt
-└── LICENSE
+ingest.py, features.py, train_model.py, predict_demo.py   local pipeline
+bin/run_demo.py                                           quick demo (synthetic data)
+serverless/lambda_function.py                             the whole pipeline as one Lambda
+serverless/train_export.py                                trains logistic regression -> model.json
+serverless/dashboard/index.html                           live dashboard (static page on S3)
+DOCUMENTATION.md                                          function-level reference
+LICENSE                                                   MIT
 ```
 
-## Data Source
-
-Match, fixture, and team data from [football-data.org](https://www.football-data.org/) (free tier, La Liga competition code `PD`). We're still comparing it against [API-Football](https://rapidapi.com/GiulianoCrescimbeni/api/football98) and [SportsScore](https://sportscore.com/developers/) on coverage and rate limits.
-
-## Model
-
-The core model is a **classifier**, not a regression model. For a given fixture it outputs a probability for each of three classes — Home win, Draw, Away win. Current test accuracy is ~46% on this 3-class problem (vs. ~33% for random guessing). Check [DOCUMENTATION.md](./DOCUMENTATION.md) for details on each feature and function.
-
-## Roadmap
-
-- [ ] Monte Carlo season simulation to convert match probabilities into title odds
-- [ ] Migrate pipeline to AWS (S3, SageMaker, Lambda/ECS, CloudWatch)
-- [ ] Automate weekly retraining after each matchday
-- [ ] Serve results through an API/dashboard
+## Contributors
+Harley Lainez Murillo, Joshua Adeleke, Malamin Drammeh.
 
 ## License
-
 [MIT](LICENSE)
 
 ## Contact
